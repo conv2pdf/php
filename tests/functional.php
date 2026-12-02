@@ -143,26 +143,33 @@ $e = $refused('429 quota_exceeded', function () use ($c, $pdf): void { $c->conve
 if ($e !== null) {
     $check('quota_exceeded: code', $e->getErrorCode() === 'quota_exceeded', $e->getErrorCode());
     $check('quota_exceeded: not transient', !$e->isTransient() && $e->getRetryAfter() === null, $e->getRetryAfter());
-    // Dev trial: both dates null. The point is that they are PRESENT and null, not
-    // absent — an integrator reading them with (int) would compute a 1970 reset and
-    // hammer the API. The upgrade offer is what replaces them.
+    // Both dates null, on every account since the packs. The point is that they are
+    // PRESENT and null, not absent — an integrator reading them with (int) would compute
+    // a 1970 reset and hammer the API. The upgrade offer is what replaces them.
     $check('quota_exceeded (dev): both dates present and null',
         array_key_exists('quota_period_end', $e->getPayload()) && $e->getPayload()['quota_period_end'] === null
         && array_key_exists('period_end', $e->getPayload()) && $e->getPayload()['period_end'] === null, $e->getPayload());
-    $check('quota_exceeded (dev): upgrade offer instead of a reset date',
-        ($e->getPayload()['upgrade']['plan'] ?? null) === 'starter', $e->getPayload());
+    $check('quota_exceeded (dev): the smallest pack instead of a reset date',
+        ($e->getPayload()['upgrade']['plan'] ?? null) === 'paid' && ($e->getPayload()['upgrade']['price_eur'] ?? null) === 15, $e->getPayload());
 }
 
 $e = $refused('429 quota_exceeded (paid)', function () use ($c, $pdf): void { $c->convert('quota-paid', $pdf); });
 if ($e !== null) {
-    $check('quota_exceeded (paid): quota_period_end in the payload', ($e->getPayload()['quota_period_end'] ?? null) === 1790000000000, $e->getPayload());
-    $check('quota_exceeded (paid): no upgrade offer needed', !isset($e->getPayload()['upgrade']), $e->getPayload());
+    $check('quota_exceeded (paid): no reset date', array_key_exists('quota_period_end', $e->getPayload()) && $e->getPayload()['quota_period_end'] === null, $e->getPayload());
+    $check('quota_exceeded (paid): the smallest pack', ($e->getPayload()['upgrade']['quota'] ?? null) === 1000, $e->getPayload());
+}
+
+$e = $refused('402 credits_expired', function () use ($c, $pdf): void { $c->convert('expired', $pdf); });
+if ($e !== null) {
+    $check('credits_expired: status and code', $e->getStatus() === 402 && $e->getErrorCode() === 'credits_expired', $e->getStatus());
+    $check('credits_expired: not transient', !$e->isTransient() && $e->getRetryAfter() === null, $e->getRetryAfter());
+    $check('credits_expired: the smallest pack', ($e->getPayload()['upgrade']['price_eur'] ?? null) === 15, $e->getPayload());
 }
 
 $e = $refused('413 file_too_large', function () use ($c, $pdf): void { $c->convert('too-large', $pdf); });
 if ($e !== null) {
     $check('file_too_large: status', $e->getStatus() === 413, $e->getStatus());
-    $check('file_too_large: upgrade offer in the payload', ($e->getPayload()['upgrade']['plan'] ?? null) === 'starter' && ($e->getPayload()['upgrade']['price_eur_month'] ?? null) === 9, $e->getPayload());
+    $check('file_too_large: the smallest pack in the payload', ($e->getPayload()['upgrade']['plan'] ?? null) === 'paid' && ($e->getPayload()['upgrade']['price_eur'] ?? null) === 15 && ($e->getPayload()['upgrade']['max_bytes'] ?? null) === 209715200, $e->getPayload());
     $check('file_too_large: not transient', !$e->isTransient());
 }
 

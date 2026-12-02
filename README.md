@@ -8,7 +8,7 @@ Official PHP SDK for the [Conv2pdf API](https://conv2pdf.com/api/): PDF conversi
 composer require conv2pdf/php
 ```
 
-Requires PHP 8.0 to 8.6 (every version is covered by CI) and the `curl` extension. [Get a free API key](https://conv2pdf.com/api/) (Dev plan: 300 free conversions at signup, valid 12 months, no card).
+Requires PHP 8.0 to 8.6 (every version is covered by CI) and the `curl` extension. [Get a free API key](https://conv2pdf.com/api/) (free trial: 100 conversions at signup, valid 12 months, no card).
 
 ## Quick start
 
@@ -60,16 +60,16 @@ $job = $c->convert('html-to-pdf', 'invoice.html');
 
 The page is opened without a session, so nothing behind a login is reachable. An address with credentials, on a private network or a local name is refused with `invalid_url`, the reason in the payload's `cause`.
 
-### Plan limits
+### Account limits
 
-The API bounds a request by plan, not by tool:
+The API bounds a request by account, not by tool:
 
-| Plan | Per file | Files per merge | Conversions |
+| Account | Per file | Files per merge | Conversions |
 |---|---|---|---|
-| Dev (free, no card) | 10 MB | 2 | 300 at signup, **once** — valid 12 months, never renewed |
-| Starter, Growth, Business | 200 MB | up to 20 | 1,000 / 5,000 / 20,000 **per month** |
+| Free trial (no card) | 10 MB | 2 | 100 at signup, **once**, valid 12 months |
+| After a pack | 200 MB | up to 20 | packs of 1,000 / 5,000 / 20,000, paid once, **no subscription** |
 
-Beyond them the API answers `413 file_too_large` or `402 plan_limit_files`; the 413 names the plan that would accept the file (see [Error handling](#error-handling)). Each tool's own bounds come from `tools()`.
+The balance is valid 12 months from the latest pack: each pack extends the whole balance, remaining conversions included, and what is left at expiry is lost. Beyond these limits the API answers `413 file_too_large` or `402 plan_limit_files`; during the free trial, the 413 carries the smallest pack, which accepts the file (see [Error handling](#error-handling)). Each tool's own bounds come from `tools()`.
 
 ### File names and in-memory content
 
@@ -129,15 +129,16 @@ Match on `getErrorCode()` rather than on the message: error codes are part of th
 |---|---|---|
 | 400 | `invalid_page_range` | `cause` (`syntax`, `page_zero`, `beyond_last_page`, `whole_document`), `range`, and `total_pages` once the PDF is open |
 | 402 | `plan_limit_files` | `max_allowed` |
+| 402 | `credits_expired` | `expired_at` (millisecond timestamp) and `upgrade`, the smallest pack: the balance is past its validity, 12 months from the latest pack or from the free trial; not transient |
 | 409 | `job_not_ready` | `status`: `pending`, `failed` or `rejected` |
 | 410 | `file_expired`, `job_deleted` | Gone for good, do not retry |
-| 413 | `file_too_large` | `max_bytes`, `plan`, and `upgrade` (`plan`, `price_eur_month`, `max_bytes`, `url`) when a higher plan accepts the file |
+| 413 | `file_too_large` | `max_bytes`, `plan`, and during the free trial `upgrade`: the smallest pack (`plan`, `price_eur`, `quota`, `max_bytes`, `url`), which accepts the file |
 | 415 | `unsupported_content` | `detected_type`: what the file really is |
 | 415 | `unsupported_media_type` | `received`, `accepted`: the request was not `multipart/form-data` |
 | 422 | `empty_file`, `password_protected`, `pdf_scanned_needs_ocr`, `pdf_too_many_pages`, … | A verdict on the file itself |
 | 422 | `invalid_url`, `url_unreachable`, `url_http_error`, `url_blank_page` | A verdict on the address (`url-to-pdf`): `cause` on `invalid_url`, the page's `http_status` on `url_http_error` |
 | 429 | `rate_limited` | `retry_after`, `limit`: 20 conversions per minute per key; `getRetryAfter()` is set |
-| 429 | `quota_exceeded` | `quota`, `used`, `quota_period_end` (next reset, millisecond timestamp) — **`null` on the free Dev trial**, which never renews, along with `period_end`; read `upgrade` instead; not transient |
+| 429 | `quota_exceeded` | `quota`, `used`, `soft_cap_limit`, and `upgrade`: the smallest pack (`plan`, `price_eur`, `quota`, `url`). Nothing resets on a date (`period_end` and `quota_period_end` are always `null`): only a pack reopens access; not transient |
 | 503 | `server_busy` | Queue saturated; `getRetryAfter()` is set |
 
 The full table is in the [API documentation](https://conv2pdf.com/api/documentation/).
@@ -150,14 +151,9 @@ try {
         sleep($e->getRetryAfter());
         $job = $c->convert('compress-pdf', 'big.pdf');
     } elseif ($e->getErrorCode() === 'file_too_large' && isset($e->getPayload()['upgrade'])) {
-        $offer = $e->getPayload()['upgrade'];   // ['plan' => 'starter', 'price_eur_month' => 9, 'max_bytes' => ..., 'url' => ...]
-    } elseif ($e->getErrorCode() === 'quota_exceeded') {
-        $nextReset = $e->getPayload()['quota_period_end'] ?? null;             // null on the Dev trial: nothing resets
-        if ($nextReset === null) {
-            $offer = $e->getPayload()['upgrade'];   // ['plan' => 'starter', 'price_eur_month' => 9, 'quota' => 1000, 'url' => ...]
-        } else {
-            $resetAt = intdiv((int) $nextReset, 1000);   // Unix timestamp of the next reset
-        }
+        $offer = $e->getPayload()['upgrade'];   // ['plan' => 'paid', 'price_eur' => 15, 'quota' => 1000, 'max_bytes' => ..., 'url' => ...]
+    } elseif (in_array($e->getErrorCode(), ['quota_exceeded', 'credits_expired'], true)) {
+        $offer = $e->getPayload()['upgrade'];   // the smallest pack: ['plan' => 'paid', 'price_eur' => 15, 'quota' => 1000, 'url' => ...]
     } else {
         throw $e;
     }

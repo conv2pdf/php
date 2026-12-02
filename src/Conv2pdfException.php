@@ -59,15 +59,16 @@ class Conv2pdfException extends \RuntimeException
 
     /**
      * The whole error body, decoded. Besides `error`, the API describes the refusal there:
-     *   - 413 file_too_large: `max_bytes`, `file`, `plan`, and `upgrade` (plan, price_eur_month,
-     *     max_bytes, url) when a higher plan would accept the file;
+     *   - 413 file_too_large: `max_bytes`, `file`, `plan`, and during the free trial `upgrade`:
+     *     the smallest pack (plan, price_eur, quota, max_bytes, url), which accepts the file;
      *   - 415 unsupported_content: `detected_type`; 415 unsupported_media_type: `received`, `accepted`;
      *   - 409 job_not_ready: `status` (pending / failed / rejected);
-     *   - 429 quota_exceeded: `quota`, `used`, `soft_cap_limit`, `quota_period_end` (next reset,
-     *     millisecond timestamp, null on the Dev trial, which never renews — `period_end` is
-     *     null there too, and `upgrade` carries the plan that reopens access);
+     *   - 429 quota_exceeded: `quota`, `used`, `soft_cap_limit`, and `upgrade`, the smallest
+     *     pack (plan, price_eur, quota, url): nothing resets on a date, only a pack reopens
+     *     access (`period_end` and `quota_period_end` are always null);
      *     429 rate_limited: `retry_after`, `limit`;
-     *   - 402 plan_limit_files: `max_allowed`.
+     *   - 402 credits_expired: `expired_at` and `upgrade`, the smallest pack;
+     *     402 plan_limit_files: `max_allowed`.
      * Empty on a network error, or when the body is not JSON.
      *
      * @return array<string, mixed>
@@ -80,9 +81,9 @@ class Conv2pdfException extends \RuntimeException
     /**
      * Seconds to wait before retrying, from the Retry-After header. The API sets it on its
      * transient refusals: 429 rate_limited (per-minute rate exceeded) and 503 server_busy.
-     * Null otherwise, including on 429 quota_exceeded, where the next reset is
-     * `quota_period_end` in getPayload() — itself null on the Dev trial, whose credits
-     * never come back: there, the way out is `upgrade`, not a wait.
+     * Null otherwise, including on 429 quota_exceeded and 402 credits_expired: the balance
+     * does not come back with time, and the way out is a pack (`upgrade` in getPayload()),
+     * not a wait.
      */
     public function getRetryAfter(): ?int
     {

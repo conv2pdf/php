@@ -103,27 +103,35 @@ if (preg_match('#^/v1/convert/([a-z0-9-]+)$#', $path, $m) && $method === 'POST')
             json(429, ['error' => 'rate_limited', 'retry_after' => 7, 'limit' => 20], ['Retry-After: 7']);
             return;
         case 'quota':
-            // Dev plan: a one-off trial of 300 conversions. Nothing renews and nothing is
-            // billed, so BOTH dates are null and `upgrade` is the only way back in. Copied
-            // from what the API actually sends — a fixture carrying dates here would have let
-            // the README recipe read a reset date that never comes.
+            // Free trial used up. Nothing resets on a date, on any account since the packs:
+            // BOTH dates are present and null, and `upgrade`, the smallest pack, is the only
+            // way back in. Copied from what the API actually sends — a fixture carrying dates
+            // here would have let the README recipe read a reset date that never comes.
             json(429, [
-                'error' => 'quota_exceeded', 'plan' => 'dev', 'quota' => 300, 'used' => 330, 'soft_cap_limit' => 330,
+                'error' => 'quota_exceeded', 'plan' => 'dev', 'quota' => 100, 'used' => 110, 'soft_cap_limit' => 110,
                 'period_end' => null, 'quota_period_end' => null,
-                'upgrade' => ['plan' => 'starter', 'price_eur_month' => 9, 'quota' => 1000, 'url' => 'https://conv2pdf.com/api/tarifs/'],
+                'upgrade' => ['plan' => 'paid', 'price_eur' => 15, 'quota' => 1000, 'url' => 'https://conv2pdf.com/api/tarifs/'],
             ]);
             return;
         case 'quota-paid':
-            // Paid plan: monthly quota on an anniversary cycle, both dates set.
+            // Balance of a pack used up: the same answer as the trial, with the same offer.
             json(429, [
-                'error' => 'quota_exceeded', 'plan' => 'starter', 'quota' => 1000, 'used' => 1100, 'soft_cap_limit' => 1100,
-                'period_end' => 1790000000000, 'quota_period_end' => 1790000000000,
+                'error' => 'quota_exceeded', 'plan' => 'paid', 'quota' => 1000, 'used' => 1100, 'soft_cap_limit' => 1100,
+                'period_end' => null, 'quota_period_end' => null,
+                'upgrade' => ['plan' => 'paid', 'price_eur' => 15, 'quota' => 1000, 'url' => 'https://conv2pdf.com/api/tarifs/'],
+            ]);
+            return;
+        case 'expired':
+            // Balance past its validity, 12 months after the latest pack.
+            json(402, [
+                'error' => 'credits_expired', 'plan' => 'paid', 'quota' => 1000, 'used' => 400, 'expired_at' => 1790000000000,
+                'upgrade' => ['plan' => 'paid', 'price_eur' => 15, 'quota' => 1000, 'url' => 'https://conv2pdf.com/api/tarifs/'],
             ]);
             return;
         case 'too-large':
             json(413, [
                 'error' => 'file_too_large', 'max_bytes' => 10485760, 'file' => 'big.pdf', 'plan' => 'dev',
-                'upgrade' => ['plan' => 'starter', 'price_eur_month' => 9, 'max_bytes' => 209715200, 'url' => 'https://conv2pdf.com/tarifs/'],
+                'upgrade' => ['plan' => 'paid', 'price_eur' => 15, 'quota' => 1000, 'url' => 'https://conv2pdf.com/api/tarifs/', 'max_bytes' => 209715200],
             ]);
             return;
         case 'busy':
